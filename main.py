@@ -103,20 +103,95 @@ def run_photo_pipeline(image_folder="input"):
     check_class_list(detected_numbers)
 
 
+def run_video_pipeline(video_path, detector, recognizer, profiles, students, sample_fps=1):
+    """
+    Open a recorded .mp4 lecture video and inspect sampled frames at `sample_fps`
+    (for example 1 frame per second) instead of reading all 30+ frames every second.
+
+    Parameters:
+    - video_path: Path to the .mp4 video file (e.g. "input/videos/clip.mp4").
+    - detector: Loaded YuNet face detector (prepared for Step 3B).
+    - recognizer: Loaded SFace face recognizer (prepared for Step 3B).
+    - profiles: Dictionary of saved student face embeddings (prepared for Step 3C).
+    - students: Dictionary mapping 8 digit student_number -> student_name.
+    - sample_fps: How many frames per second to sample and check (default 1).
+    """
+    # Check that the video file actually exists on disk before trying to open it
+    if not os.path.exists(video_path):
+        print(f"Error: Video not found: {video_path}")
+        return
+
+    # Open the video file as a sequential stream of frames
+    cap = cv2.VideoCapture(video_path)
+    # Confirm OpenCV could decode the file header (fails on corrupt or unsupported files)
+    if not cap.isOpened():
+        print(f"Error: Could not open video: {video_path}")
+        return
+
+    # Ask OpenCV how many frames per second (FPS) the video was recorded at
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    if fps <= 0:
+        fps = 30.0  # Safe fallback if the video metadata does not report a valid FPS
+
+    # Calculate how many frames to skip between checks (e.g. at 15 FPS and sample_fps=1, check every 15th frame)
+    # max(1, ...) ensures frame_step is never 0 even if sample_fps is higher than fps
+    frame_step = max(1, int(round(fps / sample_fps)))
+    print(f"Scanning {os.path.basename(video_path)} (FPS: {fps:.1f}, checking 1 in every {frame_step} frames)")
+
+    frame_idx = 0       # Counts every frame read from the start of the video (0, 1, 2, ...)
+    sampled_count = 0   # Counts only the frames we actually stop to inspect
+
+    # Read frames one by one until the video ends
+    while True:
+        # cap.read() returns (ret, frame): ret is True if a frame was read, False at end of video
+        ret, frame = cap.read()
+        if not ret:
+            break  # Stop the loop cleanly once there are no more frames
+
+        # The modulo operator (%) gives the remainder: 0 means frame_idx lands exactly on our step
+        if frame_idx % frame_step == 0:
+            sampled_count += 1
+
+            # Convert the current frame index into whole seconds, then split into minutes and seconds
+            total_seconds = int(frame_idx / fps)
+            mins, secs = divmod(total_seconds, 60)
+            # Format as two digit minutes and seconds (e.g. "01:05")
+            timestamp = f"{mins:02d}:{secs:02d}"
+
+            # Note: NumPy stores frame.shape as (height, width, channels), so [1] is width and [0] is height
+            print(f"[{timestamp}] Sampled frame {frame_idx} (size: {frame.shape[1]}x{frame.shape[0]})")
+
+        # Move counter forward for the next video frame
+        frame_idx += 1
+
+    # Always release the video file handle when finished so Windows does not keep the file locked
+    cap.release()
+    print(f"Done. Read {frame_idx} total frames, sampled {sampled_count} frames.")
+
+
 def main():
     """
     Program startup function:
     1. Loads YuNet and SFace models once into memory.
     2. Loads any saved student face profiles from input/students/faces/ (empty on Day 1).
     3. Loads the student number -> name dictionary from input/students/class_list.xlsx.
-    4. Runs the processing pipeline (currently still photos).
+    4. Runs the video sampling pipeline on the first .mp4 in input/videos/.
     """
     detector, recognizer = load_face_models()
     profiles = load_student_profiles(detector, recognizer)
     students = load_class_list()
     print(f"Startup ready: {len(students)} students in class list, {len(profiles)} saved face profiles.")
 
-    run_photo_pipeline("input")
+    # Still photo pipeline is kept commented out while building and testing the video pipeline
+    # run_photo_pipeline("input")
+
+    # Find all .mp4 video files inside input/videos/
+    video_files = glob.glob("input/videos/*.mp4")
+    if video_files:
+        # Run Step 3A video sampling on the first .mp4 found at 1 frame per second
+        run_video_pipeline(video_files[0], detector, recognizer, profiles, students, sample_fps=1)
+    else:
+        print("No .mp4 videos found in input/videos/")
 
 
 # Standard Python entry guard:
