@@ -4,8 +4,8 @@ import os
 
 # OpenCV Zoo (YuNet + SFace) settings for progressive student face profiles
 
-Yunet_model = "model/face_detection_yunet_2026may.onnx"     # YuNet neural network file that locates faces + 5 landmarks
-Sface_model = "model/face_recognition_sface_2021dec.onnx"   # SFace neural network file that creates 128 number face fingerprints
+Yunet_model = "models/face_detection_yunet_2026may.onnx"     # YuNet neural network file that locates faces + 5 landmarks
+Sface_model = "models/face_recognition_sface_2021dec.onnx"   # SFace neural network file that creates 128 number face fingerprints
 Profiles_dir = "input/students/faces"                       # Folder where each student's face samples will be stored by ID number
 Cosine_threshold = 0.363      # Minimum SFace cosine similarity score (0.363+) to count two faces as the same person
 Min_live_face_size = 80       # Minimum width and height in pixels so tiny printed ID card photos are ignored
@@ -55,7 +55,7 @@ def detect_live_faces(image, detector, recognizer, min_size=Min_live_face_size):
     height, width, _ = image.shape
     detector.setInputSize((width, height))
 
-    # Run YuNet on the frame; faces is None when nobody is in front of the camera
+    # Run YuNet on the frame faces is None when nobody is in front of the camera
     _, faces = detector.detect(image)
 
     results = []
@@ -82,7 +82,6 @@ def detect_live_faces(image, detector, recognizer, min_size=Min_live_face_size):
             "aligned": aligned_face,
             "embedding": embedding,
         })
-
     return results
 
 def load_student_profiles(detector, recognizer, profiles_dir=Profiles_dir):
@@ -191,8 +190,3 @@ def save_face_to_profile(student_number, face_data, profiles, profiles_dir=Profi
         existing.append(face_data["embedding"])
         return True
     return False
-
-
-# - load_student_profiles(...)               (lines 323 to 364)
-# - match_face_to_profile(...)               (lines 367 to 389)
-# - save_face_to_profile(...)                (lines 392 to 425)
