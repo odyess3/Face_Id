@@ -158,9 +158,34 @@ def detect_face(img, imgName):
 
 # Student number extraction (Tesseract OCR) and Excel class list check
 
+def preprocess_for_ocr(image):
+    """
+    Create a grayscale, contrast-boosted, 1.5x upscaled copy of a frame for OCR fallback
+    when raw full-frame Tesseract returns no 8 digit student numbers.
+    """
+    # Convert to single-channel grayscale so lighting and colour noise are reduced
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+
+    # Boost local contrast using CLAHE so dark digits stand out on glossy or dim cards
+    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+    enhanced = clahe.apply(gray)
+
+    # Upscale 1.5x with bicubic interpolation so small card digits are sharper for Tesseract
+    upscaled = cv2.resize(enhanced, None, fx=1.5, fy=1.5, interpolation=cv2.INTER_CUBIC)
+    return upscaled
+
+
+def _extract_8_digit_numbers(text):
+    """Pull all consecutive digit runs of length 8 from OCR text (preserving leading zeros)."""
+    all_numbers = re.findall(r'\d+', text)
+    return [n for n in all_numbers if len(n) == 8]
+
+
 def optical_character_recognition(image):
     """
     Read text from an image using Tesseract OCR and return all 8 digit numbers found.
+    Tries the raw image first for speed; if no 8 digit numbers are found, falls back to
+    preprocess_for_ocr() with sparse text mode (--psm 11).
 
     Parameters:
     - image: Full resolution BGR image array containing a student ID card.
@@ -171,13 +196,13 @@ def optical_character_recognition(image):
     # Point pytesseract directly to the installed Windows Tesseract executable
     pytesseract.pytesseract.tesseract_cmd = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
 
-    # Extract all readable text from the image into one Python string
-    string = pytesseract.image_to_string(image)
+    # Pass 1: Fast OCR directly on the raw frame
+    raw_text = pytesseract.image_to_string(image)
+    numbers = _extract_8_digit_numbers(raw_text)
+    if numbers:
+        return numbers
 
-    # Find every consecutive run of digits (\d+) anywhere in the OCR text as strings
-    all_numbers = re.findall(r'\d+', string)
-
-    # Keep only digit strings that are 8 digits long (matching Maynooth student number length)
-    # Keeping them as strings preserves any leading zeros
-    numbers = [n for n in all_numbers if len(n) == 8]
-    return numbers
+    # Pass 2: Fallback on grayscale + CLAHE + 1.5x upscaled image in sparse-text mode
+    enhanced = preprocess_for_ocr(image)
+    fallback_text = pytesseract.image_to_string(enhanced, config="--psm 11")
+    return _extract_8_digit_numbers(fallback_text)

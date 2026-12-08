@@ -21,10 +21,11 @@ from face_profiles import (
     load_student_profiles,
 )
 
-# Import Excel class list helpers from attendance.py
+# Import Excel class list and CSV report helpers from attendance.py
 from attendance import (
     check_class_list,
     load_class_list,
+    save_attendance_reports,
 )
 
 # Import the Step 3 video scanning pipeline from video_pipeline.py
@@ -103,29 +104,103 @@ def run_photo_pipeline(image_folder="input"):
     check_class_list(detected_numbers)
 
 
-def main():
+def process_video(
+    video_path,
+    detector=None,
+    recognizer=None,
+    profiles=None,
+    students=None,
+    sample_fps=1,
+    on_progress=None,
+    output_dir="output",
+):
     """
-    Program startup function:
-    1. Loads YuNet and SFace models once into memory.
-    2. Loads any saved student face profiles from input/students/faces/ (empty on Day 1).
-    3. Loads the student number -> name dictionary from input/students/class_list.xlsx.
-    4. Runs the video sampling pipeline on the first .mp4 in input/videos/.
+    Frontend-ready entry point to scan a single video file and export its CSV reports.
+    Loads models, saved profiles, and class_list.xlsx automatically if not provided.
+
+    Returns:
+    - Summary dictionary with counts, results, unmatched_events, review_frames,
+      attendance_csv, and unmatched_csv.
+    """
+    if detector is None or recognizer is None:
+        detector, recognizer = load_face_models()
+    if profiles is None:
+        profiles = load_student_profiles(detector, recognizer)
+    if students is None:
+        students = load_class_list()
+
+    summary = run_video_pipeline(
+        video_path,
+        detector,
+        recognizer,
+        profiles,
+        students,
+        sample_fps=sample_fps,
+        on_progress=on_progress,
+        review_dir=os.path.join(output_dir, "review_frames"),
+    )
+
+    if summary.get("error"):
+        summary["attendance_csv"] = ""
+        summary["unmatched_csv"] = ""
+        return summary
+
+    attendance_csv, unmatched_csv = save_attendance_reports(
+        summary["results"],
+        summary["unmatched_events"],
+        video_name=summary["video_name"],
+        output_dir=output_dir,
+    )
+    summary["attendance_csv"] = attendance_csv
+    summary["unmatched_csv"] = unmatched_csv
+    return summary
+
+
+def process_all_videos(videos_folder="input/videos", sample_fps=1, on_progress=None, output_dir="output"):
+    """
+    Load models, saved face profiles, and class_list.xlsx once, then scan every .mp4
+    video in `videos_folder` in sorted order so profiles enrolled in earlier videos
+    are reused automatically in later videos.
     """
     detector, recognizer = load_face_models()
     profiles = load_student_profiles(detector, recognizer)
     students = load_class_list()
     print(f"Startup ready: {len(students)} students in class list, {len(profiles)} saved face profiles.")
 
+    video_files = sorted(glob.glob(os.path.join(videos_folder, "*.mp4")))
+    if not video_files:
+        print(f"No .mp4 videos found in {videos_folder}/")
+        return []
+
+    summaries = []
+    for video_path in video_files:
+        summary = process_video(
+            video_path,
+            detector=detector,
+            recognizer=recognizer,
+            profiles=profiles,
+            students=students,
+            sample_fps=sample_fps,
+            on_progress=on_progress,
+            output_dir=output_dir,
+        )
+        summaries.append(summary)
+
+    return summaries
+
+
+def main():
+    """
+    Program startup function:
+    1. Loads YuNet and SFace models once into memory.
+    2. Loads any saved student face profiles from output/faces/ (empty on Day 1).
+    3. Loads the student number -> name dictionary from input/students/class_list.xlsx.
+    4. Runs the video scanning and CSV reporting pipeline across all .mp4 files in input/videos/.
+    """
     # Still photo pipeline is kept commented out while building and testing the video pipeline
     # run_photo_pipeline("input")
 
-    # Find all .mp4 video files inside input/videos/
-    video_files = glob.glob("input/videos/*.mp4")
-    if video_files:
-        # Run Step 3A video sampling on the first .mp4 found at 1 frame per second
-        run_video_pipeline(video_files[0], detector, recognizer, profiles, students, sample_fps=1)
-    else:
-        print("No .mp4 videos found in input/videos/")
+    process_all_videos("input/videos", sample_fps=1)
 
 
 # Standard Python entry guard:

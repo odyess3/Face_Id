@@ -6,7 +6,7 @@ import os
 
 Yunet_model = "models/face_detection_yunet_2026may.onnx"     # YuNet neural network file that locates faces + 5 landmarks
 Sface_model = "models/face_recognition_sface_2021dec.onnx"   # SFace neural network file that creates 128 number face fingerprints
-Profiles_dir = "input/students/faces"                       # Folder where each student's face samples will be stored by ID number
+Profiles_dir = "output/faces"                                # Folder where each student's face samples will be stored by ID number
 Cosine_threshold = 0.363      # Minimum SFace cosine similarity score (0.363+) to count two faces as the same person
 Min_live_face_size = 80       # Minimum width and height in pixels so tiny printed ID card photos are ignored
 Max_samples_per_student = 5   # Maximum clear face crops saved per student over time
@@ -86,7 +86,7 @@ def detect_live_faces(image, detector, recognizer, min_size=Min_live_face_size):
 
 def load_student_profiles(detector, recognizer, profiles_dir=Profiles_dir):
     """
-    Load any saved student face profiles from input/students/faces/ at startup.
+    Load any saved student face profiles from output/faces/ at startup.
     On Lecture 1 this returns an empty dictionary {}; on later runs it loads each
     student's saved 112x112 face crops and turns them into 128 number fingerprints.
 
@@ -99,10 +99,10 @@ def load_student_profiles(detector, recognizer, profiles_dir=Profiles_dir):
     - Dictionary mapping student_number (str) -> list of (1, 128) embedding arrays.
     """
     profiles = {}
-    # Create input/students/faces/ automatically if it does not exist yet
+    # Create output/faces/ automatically if it does not exist yet
     os.makedirs(profiles_dir, exist_ok=True)
 
-    # Check each item inside input/students/faces/ (each subfolder name is a student number)
+    # Check each item inside output/faces/ (each subfolder name is a student number)
     for student_number in os.listdir(profiles_dir):
         student_folder = os.path.join(profiles_dir, student_number)
         if not os.path.isdir(student_folder):

@@ -1,3 +1,4 @@
+import os
 import pandas as pd
 
 # Default path to the Excel class list
@@ -89,3 +90,88 @@ def check_class_list(detected_numbers):
                 f"Student NO: {student_number}, "
                 f"Name: {row['Student name']} was not detected"
             )
+
+
+def save_attendance_reports(results, unmatched_events, video_name="session", output_dir="output"):
+    """
+    Save two CSV reports into output_dir after a video scan finishes:
+    1. attendance_<video_stem>.csv: one row per student in class_list.xlsx with status,
+       timestamps, best face match score, and a plain-English review note.
+    2. unmatched_<video_stem>.csv: one row per frame where a live face or unlisted 8 digit
+       OCR number could not be linked to a student in class_list.xlsx.
+
+    Parameters:
+    - results: List of per-student dictionaries returned by run_video_pipeline().
+    - unmatched_events: List of unmatched frame dictionaries returned by run_video_pipeline().
+    - video_name: Video filename (e.g. "WIN_20261127_22_41_29_Pro.mp4") used to name outputs.
+    - output_dir: Folder where CSV files will be saved (default "output").
+
+    Returns:
+    - (attendance_path, unmatched_path): File paths of the two saved CSV reports.
+    """
+    # Create output/ automatically if it does not exist yet
+    os.makedirs(output_dir, exist_ok=True)
+
+    # Strip folder and ".mp4" extension so each video gets its own non-overwriting CSV pair
+    video_stem = os.path.splitext(os.path.basename(video_name))[0]
+    attendance_path = os.path.join(output_dir, f"attendance_{video_stem}.csv")
+    unmatched_path = os.path.join(output_dir, f"unmatched_{video_stem}.csv")
+
+    # Build the main attendance table with fixed column order
+    attendance_columns = [
+        "Student number",
+        "Student name",
+        "Status",
+        "First card time",
+        "First face time",
+        "Best face score",
+        "Notes",
+        "Review frame",
+        "Video file",
+    ]
+    attendance_rows = [
+        {
+            "Student number": row["student_number"],
+            "Student name": row["student_name"],
+            "Status": row["status"],
+            "First card time": row["first_card_time"],
+            "First face time": row["first_face_time"],
+            "Best face score": row["best_score"],
+            "Notes": row.get("notes", ""),
+            "Review frame": row.get("review_frame", ""),
+            "Video file": video_name,
+        }
+        for row in results
+    ]
+    # Keep Student number as text and use utf-8-sig so Excel opens special characters cleanly
+    attendance_df = pd.DataFrame(attendance_rows, columns=attendance_columns)
+    attendance_df.to_csv(attendance_path, index=False, encoding="utf-8-sig")
+
+    # Build the unmatched sightings table so unreadable cards or OCR typos are never silently lost
+    unmatched_columns = [
+        "Timestamp",
+        "Frame",
+        "Live faces",
+        "Unmatched OCR",
+        "Reason",
+        "Review frame",
+        "Video file",
+    ]
+    unmatched_rows = [
+        {
+            "Timestamp": ev["timestamp"],
+            "Frame": ev["frame"],
+            "Live faces": ev["live_faces"],
+            "Unmatched OCR": ev["unmatched_ocr"],
+            "Reason": ev["reason"],
+            "Review frame": ev.get("review_frame", ""),
+            "Video file": video_name,
+        }
+        for ev in unmatched_events
+    ]
+    unmatched_df = pd.DataFrame(unmatched_rows, columns=unmatched_columns)
+    unmatched_df.to_csv(unmatched_path, index=False, encoding="utf-8-sig")
+
+    print(f"Saved attendance CSV ({len(attendance_df)} rows): {attendance_path}")
+    print(f"Saved unmatched sightings CSV ({len(unmatched_df)} rows): {unmatched_path}")
+    return attendance_path, unmatched_path
