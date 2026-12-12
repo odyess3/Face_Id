@@ -3,33 +3,32 @@ import glob
 import os   
 import sys   
 
-# - os.path.abspath(__file__) turns it into a full path
-# - os.path.dirname(...) gets the folder containing main.py
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# Ensure the project root is on sys.path even when running `python cv/main.py` directly
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-# Import card cleanup and 8 digit OCR functions from card_ocr.py
-from card_ocr import (
+# Import card cleanup and 8 digit OCR functions from cv/card_ocr.py
+from cv.card_ocr import (
     adjust_gamma,
     transform_homography,
     detect_face,
     optical_character_recognition,
 )
 
-# Import YuNet + SFace model and student face profile helpers from face_profiles.py
-from face_profiles import (
+# Import YuNet + SFace model and student face profile helpers from cv/face_profiles.py
+from cv.face_profiles import (
     load_face_models,
     load_student_profiles,
 )
 
-# Import Excel class list and CSV report helpers from attendance.py
-from attendance import (
+# Import Excel class list and CSV report helpers from cv/attendance.py
+from cv.attendance import (
     check_class_list,
     load_class_list,
     save_attendance_reports,
 )
 
-# Import the Step 3 video scanning pipeline from video_pipeline.py
-from video_pipeline import run_video_pipeline
+# Import the Step 3 video scanning pipeline from cv/video_pipeline.py
+from cv.video_pipeline import run_video_pipeline
 
 
 def run_photo_pipeline(image_folder="input"):
@@ -113,6 +112,7 @@ def process_video(
     sample_fps=1,
     on_progress=None,
     output_dir="output",
+    cancel_event=None,
 ):
     """
     Frontend-ready entry point to scan a single video file and export its CSV reports.
@@ -138,9 +138,10 @@ def process_video(
         sample_fps=sample_fps,
         on_progress=on_progress,
         review_dir=os.path.join(output_dir, "review_frames"),
+        cancel_event=cancel_event,
     )
 
-    if summary.get("error"):
+    if summary.get("error") or summary.get("cancelled"):
         summary["attendance_csv"] = ""
         summary["unmatched_csv"] = ""
         return summary

@@ -1,11 +1,11 @@
 import cv2
 import os
 
-# Import 8 digit OCR reader from card_ocr.py
-from card_ocr import optical_character_recognition
+# Import 8 digit OCR reader from cv/card_ocr.py
+from cv.card_ocr import optical_character_recognition
 
-# Import YuNet live face detection and SFace profile matching/saving from face_profiles.py
-from face_profiles import (
+# Import YuNet live face detection and SFace profile matching/saving from cv/face_profiles.py
+from cv.face_profiles import (
     detect_live_faces,
     match_face_to_profile,
     save_face_to_profile,
@@ -117,6 +117,8 @@ def _handle_single_student_pair(
     saved_this_session,
     saved_review_frames,
     review_dir,
+    timeline_events,
+    student_name="",
     source_label="1 live face + listed card",
 ):
     """
@@ -134,6 +136,14 @@ def _handle_single_student_pair(
             ev["enrolled"] = True
             ev["face_times"].append(total_seconds)
             ev["best_score"] = 1.0
+            timeline_events.append({
+                "student_number": student_number,
+                "student_name": student_name,
+                "seconds": total_seconds,
+                "timestamp": timestamp,
+                "event_type": "Enrolled",
+                "score": "1.0",
+            })
             print(f"[{timestamp}] Frame {frame_idx}: {source_label} -> New profile enrolled")
         else:
             print(f"[{timestamp}] Frame {frame_idx}: {source_label} -> Enrollment skipped")
@@ -148,8 +158,22 @@ def _handle_single_student_pair(
             ev["face_times"].append(total_seconds)
             # Optionally add 1 more clear sample per session (up to Max_samples_per_student)
             if student_number not in saved_this_session:
-                if save_face_to_profile(student_number, live_face, profiles):
+                if save_face_to_profile(
+                    student_number,
+                    live_face,
+                    profiles,
+                    recognizer=recognizer,
+                    match_score=score,
+                ):
                     saved_this_session.add(student_number)
+            timeline_events.append({
+                "student_number": student_number,
+                "student_name": student_name,
+                "seconds": total_seconds,
+                "timestamp": timestamp,
+                "event_type": "Face + Card",
+                "score": f"{score:.3f}",
+            })
             print(f"[{timestamp}] Frame {frame_idx}: {source_label} -> Face match (score={score:.3f})")
         else:
             ev["mismatch_times"].append(total_seconds)
@@ -157,6 +181,14 @@ def _handle_single_student_pair(
                 ev["review_frame"] = _save_review_frame(
                     frame, video_stem, frame_idx, saved_review_frames, review_dir
                 )
+            timeline_events.append({
+                "student_number": student_number,
+                "student_name": student_name,
+                "seconds": total_seconds,
+                "timestamp": timestamp,
+                "event_type": "Face mismatch",
+                "score": f"{score:.3f}",
+            })
             print(f"[{timestamp}] Frame {frame_idx}: {source_label} -> Face MISMATCH (score={score:.3f})")
 
 
@@ -171,6 +203,7 @@ def run_video_pipeline(
     recent_face_window_seconds=2,
     on_progress=None,
     review_dir="output/review_frames",
+    cancel_event=None,
 ):
     """
     Scan a recorded .mp4 lecture video at `sample_fps` (default 1 FPS), using:
@@ -197,7 +230,9 @@ def run_video_pipeline(
             "results": [],
             "unmatched_events": [],
             "review_frames": [],
+            "timeline_events": [],
             "error": error_msg,
+            "cancelled": False,
         }
 
     # Check that the video file actually exists on disk before trying to open it
@@ -229,6 +264,7 @@ def run_video_pipeline(
     saved_this_session = set()    # Caps new profile saves at 1 crop per student per video
     unmatched_events = []         # Logs frames where a face or OCR number could not be linked
     saved_review_frames = {}      # Maps frame_idx -> saved review JPEG path
+    timeline_events = []          # Per-frame student detection timeline for video playback
     last_single_face = None       # Remembers the most recent clear single face for face-then-card pairing
     last_single_face_time = None  # Timestamp (in seconds) of last_single_face
 
@@ -247,6 +283,13 @@ def run_video_pipeline(
 
     # Read frames one by one until the video ends
     while True:
+        if cancel_event is not None and cancel_event.is_set():
+            cap.release()
+            print(f"Scan cancelled for {video_name} at frame {frame_idx}.")
+            summary = _empty_summary()
+            summary["cancelled"] = True
+            return summary
+
         ret, frame = cap.read()
         if not ret:
             break  # Stop the loop cleanly once there are no more frames
@@ -324,6 +367,8 @@ def run_video_pipeline(
                     saved_this_session,
                     saved_review_frames,
                     review_dir,
+                    timeline_events,
+                    student_name=students.get(valid_numbers[0], ""),
                     source_label="1 live face + listed card",
                 )
 
@@ -344,6 +389,8 @@ def run_video_pipeline(
                     saved_this_session,
                     saved_review_frames,
                     review_dir,
+                    timeline_events,
+                    student_name=students.get(valid_numbers[0], ""),
                     source_label=f"Recent face ({face_t}) + listed card",
                 )
                 # Clear after consuming so one face cannot be paired with a second student's card
@@ -367,9 +414,18 @@ def run_video_pipeline(
 
                     if best_num is not None:
                         matched_profiles += 1
-                        ev = session_events[best_num]
-                        ev["face_times"].append(total_seconds)
-                        ev["best_score"] = best_score if ev["best_score"] is None else max(ev["best_score"], best_score)
+                        if best_num in session_events:
+                            ev = session_events[best_num]
+                            ev["face_times"].append(total_seconds)
+                            ev["best_score"] = best_score if ev["best_score"] is None else max(ev["best_score"], best_score)
+                        timeline_events.append({
+                            "student_number": best_num,
+                            "student_name": students.get(best_num, "Unlisted"),
+                            "seconds": total_seconds,
+                            "timestamp": timestamp,
+                            "event_type": "Face matched",
+                            "score": f"{best_score:.3f}",
+                        })
 
                 # If a single face already matched a known profile without a card, clear last_single_face
                 # so it cannot accidentally pair with the next person's card a second later
@@ -385,6 +441,14 @@ def run_video_pipeline(
                         ev["review_frame"] = _save_review_frame(
                             frame, video_stem, frame_idx, saved_review_frames, review_dir
                         )
+                    timeline_events.append({
+                        "student_number": student_number,
+                        "student_name": students.get(student_number, ""),
+                        "seconds": total_seconds,
+                        "timestamp": timestamp,
+                        "event_type": "Card only",
+                        "score": "",
+                    })
 
                 # If at least one face could not be matched to a saved profile and no valid card was read,
                 # save a review snapshot and record it so a reviewer can inspect it later
@@ -451,4 +515,6 @@ def run_video_pipeline(
         "results": results,
         "unmatched_events": unmatched_events,
         "review_frames": list(saved_review_frames.values()),
+        "timeline_events": timeline_events,
+        "cancelled": False,
     }

@@ -3,4 +3,7 @@ opencv-contrib-python==5.1.0.95
 pytesseract==0.3.13
 pandas==3.1.1
 openpyxl==3.1.5
-streamlit==1.68.0
+fastapi==0.167.0
+uvicorn==0.56.0
+python-multipart==0.0.34
+sqlalchemy==2.1.10

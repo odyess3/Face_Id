@@ -1,5 +1,6 @@
 import cv2
 import numpy as np
+import os
 import pytesseract
 import re
 
@@ -193,8 +194,11 @@ def optical_character_recognition(image):
     Returns:
     - A Python list of 8 character digit strings (for example ['12345678']).
     """
-    # Point pytesseract directly to the installed Windows Tesseract executable
-    pytesseract.pytesseract.tesseract_cmd = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+    # On Windows, point pytesseract to the standard Tesseract install when present;
+    # on Linux/Docker, pytesseract uses the `tesseract` binary on PATH automatically
+    windows_tesseract = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+    if os.name == "nt" and os.path.exists(windows_tesseract):
+        pytesseract.pytesseract.tesseract_cmd = windows_tesseract
 
     # Pass 1: Fast OCR directly on the raw frame
     raw_text = pytesseract.image_to_string(image)
