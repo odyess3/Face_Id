@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Face_Id Hub — Multi-Lecture Attendance</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Navigation Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon">F</div>
+        <div>
+          <div class="brand-name">Face_Id Hub</div>
+          <div class="brand-sub">Lecture Attendance</div>
+        </div>
+      </div>
+
+      <div class="course-panel">
+        <div class="course-panel-head">
+          <span class="course-label">Modules / Classes</span>
+          <button class="course-add-btn" id="add-course-btn" title="Add new class">+ Add</button>
+        </div>
+        <div id="course-list" class="course-list"></div>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-btn active" data-view="overview">Overview</button>
+        <button class="nav-btn" data-view="scan">Scan Lecture</button>
+        <button class="nav-btn" data-view="lectures">Lectures</button>
+        <button class="nav-btn" data-view="students">Students &amp; Face DB</button>
+        <button class="nav-btn" data-view="reviews">
+          <span>Review Queue</span>
+          <span class="badge" id="nav-review-badge">0</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="privacy-note">Local SQLite + On-Device ONNX</div>
+        <button class="btn btn-ghost btn-sm" id="refresh-all-btn">Refresh Data</button>
+      </div>
+    </aside>
+
+    <button class="sidebar-toggle-btn" id="sidebar-toggle-btn" title="Collapse sidebar" aria-label="Toggle sidebar">‹</button>
+
+    <!-- Main Content Area -->
+    <main class="main-content">
+      <!-- View 1: Overview -->
+      <section class="view active" id="view-overview">
+        <header class="page-header">
+          <div>
+            <h1>Semester Attendance Overview</h1>
+            <p class="subtitle">Multi-lecture tracking, face profile database, and review status</p>
+          </div>
+          <div class="header-actions">
+            <a class="btn btn-ghost" id="overview-export-csv" href="/api/export/semester?fmt=csv">Semester CSV</a>
+            <a class="btn btn-ghost" id="overview-export-xlsx" href="/api/export/semester?fmt=xlsx">Semester Excel</a>
+            <button class="btn btn-primary" data-jump="scan">+ Scan New Lecture</button>
+          </div>
+        </header>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <span class="kpi-label">Semester Avg Attendance</span>
+            <strong class="kpi-value" id="kpi-avg">0%</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Lectures Scanned</span>
+            <strong class="kpi-value" id="kpi-lectures">0</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Enrolled Face Profiles</span>
+            <strong class="kpi-value" id="kpi-profiles">0 / 0</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Pending Reviews</span>
+            <strong class="kpi-value accent-amber" id="kpi-reviews">0</strong>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <div class="card-header">
+              <h2>Weekly Lecture Attendance Trend</h2>
+              <span class="card-meta" id="trend-meta">Across scanned sessions</span>
+            </div>
+            <div id="trend-chart" class="chart-box"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Student Face Database Preview</h2>
+              <button class="link-btn" data-jump="students">View all</button>
+            </div>
+            <div id="students-preview-grid" class="preview-grid"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Recent Lectures</h2>
+            <button class="link-btn" data-jump="lectures">All lectures</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Lecture</th>
+                  <th>Video File</th>
+                  <th>Attended</th>
+                  <th>Needs Review</th>
+                  <th>Not Detected</th>
+                  <th>Rate</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="recent-lectures-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- View 2: Scan Lecture -->
+      <section class="view" id="view-scan">
+        <header class="page-header">
+          <div>
+            <h1>Scan Lecture Video</h1>
+            <p class="subtitle">Run YuNet + SFace + Tesseract OCR and save results to SQLite &amp; CSV</p>
+          </div>
+        </header>
+
+        <div class="card scan-card">
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="scan-title">Lecture Title (optional)</label>
+              <input id="scan-title" type="text" placeholder="e.g. Week 08 Lecture" />
+            </div>
+
+            <div class="form-group">
+              <label for="scan-fps">Sample FPS: <span id="scan-fps-val">1</span> FPS</label>
+              <input id="scan-fps" type="range" min="1" max="3" value="1" />
+              <small class="hint">1 FPS is fastest for 30-minute clips; 2–3 FPS checks faster doorway walks.</small>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="scan-video-select">Select Existing Video (input/videos/)</label>
+            <select id="scan-video-select"></select>
+          </div>
+
+          <div class="upload-row">
+            <label class="upload-box">
+              <input id="scan-upload-input" type="file" accept=".mp4" hidden />
+              <span id="upload-label">Or upload a new .mp4 video into input/videos/</span>
+            </label>
+            <button class="btn btn-primary" id="start-scan-btn">Run Attendance Scan</button>
+          </div>
+
+          <div class="progress-panel hidden" id="scan-progress-panel">
+            <div class="progress-top">
+              <span id="scan-progress-msg">Starting scan...</span>
+              <div style="display:flex;align-items:center;gap:10px;">
+                <span id="scan-progress-pct">0%</span>
+                <button type="button" class="btn btn-reject btn-sm hidden" id="cancel-scan-btn">Cancel Scan</button>
+              </div>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="scan-progress-fill" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- View 3: Lectures -->
+      <section class="view" id="view-lectures">
+        <header class="page-header">
+          <div>
+            <h1>Lectures &amp; Reports</h1>
+            <p class="subtitle">Inspect per-lecture attendance rosters, rename or delete scans, and override statuses</p>
+          </div>
+          <div class="header-actions">
+            <a class="btn btn-ghost" id="lectures-export-csv" href="/api/export/semester?fmt=csv">Semester CSV</a>
+            <a class="btn btn-ghost" id="lectures-export-xlsx" href="/api/export/semester?fmt=xlsx">Semester Excel</a>
+          </div>
+        </header>
+
+        <div class="lectures-layout">
+          <div class="card">
+            <div class="card-header">
+              <h2>Scanned Sessions</h2>
+            </div>
+            <div id="lectures-list" class="session-list"></div>
+          </div>
+
+          <div class="card" id="lecture-detail-card">
+            <div class="empty-state">Select a lecture session on the left to inspect its attendance table.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- View 4: Students & Face DB -->
+      <section class="view" id="view-students">
+        <header class="page-header">
+          <div>
+            <h1>Students &amp; Face Database</h1>
+            <p class="subtitle">Search, sort, add or edit students, upload class lists, and manage 112×112 face profiles (output/faces/)</p>
+          </div>
+          <div class="header-actions">
+            <a class="btn btn-ghost" href="/api/class-list/template">Sample Template (.xlsx)</a>
+            <label class="btn btn-ghost" style="cursor:pointer;">
+              Upload Class List (.xlsx / .csv)
+              <input id="class-list-upload-input" type="file" accept=".xlsx,.csv" hidden />
+            </label>
+            <button class="btn btn-primary" id="open-add-student-btn">+ Add Student</button>
+          </div>
+        </header>
+
+        <!-- Collapsible Inline Add Student Form -->
+        <div class="card add-student-card hidden" id="add-student-panel">
+          <div class="card-header" style="margin-bottom:10px;">
+            <h2>Add Student to Current Class</h2>
+            <button type="button" class="btn btn-ghost btn-sm" id="cancel-new-student-btn">Cancel</button>
+          </div>
+          <div class="add-student-grid">
+            <div class="form-group">
+              <label for="new-student-number">Student Number</label>
+              <input id="new-student-number" type="text" placeholder="e.g. 10203040" />
+            </div>
+            <div class="form-group">
+              <label for="new-student-name">Student Name</label>
+              <input id="new-student-name" type="text" placeholder="e.g. Maya Chen" />
+            </div>
+            <div class="form-group">
+              <label for="new-student-photo">Face Photo (optional)</label>
+              <input id="new-student-photo" type="file" accept=".jpg,.jpeg,.png" class="file-input-compact" />
+            </div>
+          </div>
+          <div class="add-student-footer">
+            <span class="inline-msg" id="add-student-msg"></span>
+            <button type="button" class="btn btn-primary" id="save-new-student-btn">Save Student</button>
+          </div>
+        </div>
+
+        <div class="card toolbar-card">
+          <div class="toolbar-row">
+            <input id="student-search-input" type="text" placeholder="Search by student name or 8-digit number..." />
+            <select id="student-sort-select">
+              <option value="name_asc">Sort: Name (A → Z)</option>
+              <option value="id_asc">Sort: Student Number (Low → High)</option>
+              <option value="att_desc">Sort: Most Attended → Least</option>
+              <option value="att_asc">Sort: Least Attended → Most</option>
+            </select>
+          </div>
+
+          <details class="format-guide">
+            <summary>Class List Format Guide (how your .xlsx or .csv should look)</summary>
+            <div class="format-guide-body">
+              <p>Upload an <strong>.xlsx</strong> or <strong>.csv</strong> file with two required column headers (exact spelling): <code>Student number</code> and <code>Student name</code>. Store student numbers as text so leading zeros are preserved.</p>
+              <table class="mini-table">
+                <thead><tr><th>Student number</th><th>Student name</th></tr></thead>
+                <tbody>
+                  <tr><td>10203040</td><td>Maya Chen</td></tr>
+                  <tr><td>20304050</td><td>Liam O'Connor</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </details>
+        </div>
+
+        <div id="students-full-grid" class="students-grid"></div>
+      </section>
+
+      <!-- View 5: Review Queue -->
+      <section class="view" id="view-reviews">
+        <header class="page-header">
+          <div>
+            <h1>Flagged Review Queue</h1>
+            <p class="subtitle">Approve or reject flagged student detections and inspect unmatched doorway frames</p>
+          </div>
+        </header>
+
+        <!-- Review Status Feedback Banner -->
+        <div class="review-banner hidden" id="review-status-banner"></div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Attendance Decisions Needed</h2>
+          </div>
+          <div id="attendance-reviews-list" class="review-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Unmatched Sightings &amp; OCR Typos</h2>
+          </div>
+          <div id="unmatched-reviews-list" class="review-list"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Student Video Appearances Modal -->
+  <div class="modal-backdrop hidden" id="appearances-modal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h2 id="appearances-title">Student Video Appearances</h2>
+          <div class="mini-meta" id="appearances-subtitle"></div>
+        </div>
+        <button class="btn btn-ghost btn-sm" id="close-appearances-btn">Close</button>
+      </div>
+      <div class="video-stage">
+        <video id="student-appearance-video" controls preload="metadata"></video>
+        <div class="video-live-bar">
+          <span class="live-clock" id="student-video-clock">00:00</span>
+          <span class="live-status" id="student-video-status">Select a timestamp below to jump to that detection</span>
+        </div>
+      </div>
+      <div id="appearances-list" class="appearances-list"></div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

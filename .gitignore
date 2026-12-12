@@ -1,0 +1,32 @@
+# Private student data, videos, ONNX models, and university reports
+university/
+input/
+output/
+models/
+data/
+
+# Python virtual environments and bytecode caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+
+# Local environment secrets and standalone SQLite files
+.env
+.env.*
+*.db
+*.sqlite3
+
+# Terraform state and local provider cache (keep .terraform.lock.hcl tracked)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+
+# OS and editor metadata
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
