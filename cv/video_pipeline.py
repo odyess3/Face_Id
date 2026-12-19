@@ -233,6 +233,7 @@ def run_video_pipeline(
             "timeline_events": [],
             "error": error_msg,
             "cancelled": False,
+            "auto_discovered_students": {},
         }
 
     # Check that the video file actually exists on disk before trying to open it
@@ -268,6 +269,8 @@ def run_video_pipeline(
     last_single_face = None       # Remembers the most recent clear single face for face-then-card pairing
     last_single_face_time = None  # Timestamp (in seconds) of last_single_face
 
+    students = dict(students)
+    auto_discovered = {}  # Tracks unlisted 8 digit IDs discovered automatically during this scan
     # Track card timestamps, face timestamps, mismatches, best SFace score, enrollment, and review snapshot
     session_events = {
         num: {
@@ -336,6 +339,33 @@ def run_video_pipeline(
             # Separate 8 digit OCR readings into listed class-list IDs vs. unrecognized numbers
             valid_numbers = sorted(set(n for n in raw_numbers if n in students))
             unmatched_numbers = sorted(set(n for n in raw_numbers if n not in students))
+
+            # Auto-discover an unlisted student by their unique 8 digit ID when 1 clear face + 1 card appear
+            if (
+                len(valid_numbers) == 0
+                and len(unmatched_numbers) == 1
+                and (len(faces) == 1 or (not faces and recent_face))
+            ):
+                candidate_num = unmatched_numbers[0]
+                candidate_face = faces[0] if len(faces) == 1 else last_single_face
+                already_enrolled = any(
+                    match_face_to_profile(candidate_face["embedding"], saved_embs, recognizer)[0]
+                    for saved_embs in profiles.values()
+                )
+                if not already_enrolled:
+                    students[candidate_num] = "Unknown Student"
+                    auto_discovered[candidate_num] = "Unknown Student"
+                    session_events[candidate_num] = {
+                        "card_times": [],
+                        "face_times": [],
+                        "mismatch_times": [],
+                        "best_score": None,
+                        "enrolled": False,
+                        "review_frame": "",
+                    }
+                    valid_numbers = [candidate_num]
+                    unmatched_numbers = []
+                    print(f"[{timestamp}] Frame {frame_idx}: auto-discovered new ID {candidate_num} as Unknown Student")
 
             # Log any 8 digit OCR number that is not in class_list.xlsx and save a review snapshot
             if unmatched_numbers:
@@ -517,4 +547,5 @@ def run_video_pipeline(
         "review_frames": list(saved_review_frames.values()),
         "timeline_events": timeline_events,
         "cancelled": False,
+        "auto_discovered_students": auto_discovered,
     }

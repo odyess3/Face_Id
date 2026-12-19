@@ -532,7 +532,12 @@ async function renderLectureDetail(lectureId) {
         return `
       <tr>
         <td>${esc(r.student_number)}</td>
-        <td><button class="student-name-link" data-sid="${esc(r.student_number)}" data-sname="${esc(r.student_name)}" onclick="openStudentAppearances(this.dataset.sid, this.dataset.sname)">${esc(r.student_name)}</button></td>
+        <td>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <button class="student-name-link" data-sid="${esc(r.student_number)}" data-sname="${esc(r.student_name)}" onclick="openStudentAppearances(this.dataset.sid, this.dataset.sname)">${esc(r.student_name)}</button>
+            <button type="button" class="btn btn-ghost btn-sm" style="padding:1px 6px;font-size:11px;" title="Rename student" data-sid="${esc(r.student_number)}" data-sname="${esc(r.student_name)}" onclick="startRenameStudentInLecture(event, this.dataset.sid, this.dataset.sname)">✎</button>
+          </div>
+        </td>
         <td class="status-cell-editable" title="Double-click to change status" data-status="${esc(r.status)}" ondblclick="startEditRecordStatus(event, ${detail.id}, ${r.id}, this.dataset.status)">${statusPill(r.status)}</td>
         <td>${cardCell}</td>
         <td>${faceCell}</td>
@@ -976,6 +981,44 @@ window.seekLectureVideo = function (seconds) {
 window.changeStatusFilter = async function (val) {
   state.statusFilter = val;
   if (state.selectedLectureId) await renderLectureDetail(state.selectedLectureId);
+};
+
+window.startRenameStudentInLecture = function (event, studentNumber, currentName) {
+  event.stopPropagation();
+  const td = event.currentTarget.closest("td");
+  if (!td || td.querySelector("input")) return;
+
+  const originalHtml = td.innerHTML;
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "student-rename-input";
+  input.value = currentName === "Unknown Student" ? "" : currentName;
+  input.placeholder = "Enter student name...";
+  td.innerHTML = "";
+  td.appendChild(input);
+  input.focus();
+  input.select();
+
+  let finished = false;
+  const finish = async (save) => {
+    if (finished) return;
+    finished = true;
+    const nextName = input.value.trim();
+    if (save && nextName && nextName !== currentName) {
+      await apiPatch(`/api/students/${encodeURIComponent(studentNumber)}${courseParam("?")}`, {
+        student_name: nextName,
+      });
+      await renderLectureDetail(state.selectedLectureId);
+    } else {
+      td.innerHTML = originalHtml;
+    }
+  };
+
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") finish(true);
+    if (e.key === "Escape") finish(false);
+  });
+  input.addEventListener("blur", () => finish(true));
 };
 
 window.startEditRecordStatus = function (event, lectureId, recordId, currentStatus) {

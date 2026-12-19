@@ -296,9 +296,8 @@ def _run_scan_job(job_id, video_path, sample_fps, title, course_id, cancel_event
         detector, recognizer = get_models()
         profiles = load_student_profiles(detector, recognizer, profiles_dir=Profiles_dir)
         students, _ = _load_students_for_course(course_id)
-        # Keep face matching scoped to students enrolled in the active class
-        if students:
-            profiles = {sid: embs for sid, embs in profiles.items() if sid in students}
+        # Keep face matching strictly scoped to students enrolled in the active class (even when roster is empty)
+        profiles = {sid: embs for sid, embs in profiles.items() if sid in students}
         summary = process_video(
             video_path,
             detector=detector,
@@ -320,6 +319,16 @@ def _run_scan_job(job_id, video_path, sample_fps, title, course_id, cancel_event
                 _scan_jobs[job_id]["status"] = "failed"
                 _scan_jobs[job_id]["message"] = summary["error"]
             return
+
+        if summary.get("auto_discovered_students"):
+            current_students, target_path = _load_students_for_course(course_id)
+            changed = False
+            for sid, sname in summary["auto_discovered_students"].items():
+                if sid not in current_students:
+                    current_students[sid] = sname
+                    changed = True
+            if changed:
+                _save_students_for_course(current_students, target_path)
 
         lecture_id = save_scan_to_db(summary, title=title, course_id=course_id)
         with _jobs_lock:
